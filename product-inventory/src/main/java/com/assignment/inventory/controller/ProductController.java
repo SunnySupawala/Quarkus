@@ -1,0 +1,82 @@
+package com.assignment.inventory.controller;
+
+
+import com.assignment.inventory.domain.PriceValidationResponse;
+import com.assignment.inventory.domain.Product;
+import com.assignment.inventory.external.PriceValidationClient;
+import com.assignment.inventory.service.ProductService;
+import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
+import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import org.eclipse.microprofile.rest.client.inject.RestClient;
+
+import java.util.List;
+
+@Path("/products")
+@Produces(MediaType.APPLICATION_JSON)
+@Consumes(MediaType.APPLICATION_JSON)
+public class ProductController {
+
+    @Inject
+    private ProductService productService;
+
+    @Inject
+    @RestClient
+    private PriceValidationClient priceValidationClient;
+
+    // CREATE
+    @POST
+    @Transactional
+    public Response create(Product product) {
+
+        PriceValidationResponse validation = priceValidationClient.validatePrice(product.getCategory().name(), product.getPrice());
+        if(!validation.isValid()) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(validation).build();
+        }
+
+        // 2️⃣ Persist only if price is valid
+        product.persist();
+        return Response.status(Response.Status.CREATED).entity(product).build();
+    }
+
+    // READ ALL
+    @GET
+    public List<Product> getAll() {
+        return productService.getAllProducts();
+    }
+
+    // READ ONE
+    @GET
+    @Path("/{id}")
+    public Product getById(@PathParam("id") Long id) {
+        Product product = productService.getProductById(id);
+        if (product == null) {
+            throw new NotFoundException("Product not found with id: " + id);
+        }
+        return product;
+    }
+
+    // UPDATE
+    @PUT
+    @Path("/{id}")
+    public Product update(@PathParam("id") Long id, Product product) {
+        Product updated = productService.updateProduct(id, product);
+        if (updated == null) {
+            throw new NotFoundException("Product not found with id: " + id);
+        }
+        return updated;
+    }
+
+    // DELETE
+    @DELETE
+    @Path("/{id}")
+    public void delete(@PathParam("id") Long id) {
+        if (!productService.deleteProduct(id)) {
+            throw new NotFoundException("Product not found with id: " + id);
+        }
+    }
+
+
+}
