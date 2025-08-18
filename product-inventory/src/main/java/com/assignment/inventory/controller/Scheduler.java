@@ -33,17 +33,24 @@ public class Scheduler {
         for (String company : listOfCampany) {
             Double updatedPrice = stockPriceClient.getStockPrice(Company.valueOf(company));
             System.out.println("updated Price :: "+ updatedPrice);
-            if(!updatedPrice.equals(stockCache.getStock(company))){
-                List<Product> productList = productService.getProductByCompany(Company.valueOf(company));
-                System.out.println("product list :: "+ productList);
-                List<Product> updatedProductList = productList.stream().map(s ->
-                {
-                    s.setStockPrice(updatedPrice);
-                    return s;
-                }).collect(Collectors.toList());
-                System.out.println("updated product list :: "+ updatedProductList);
-                productService.updateProducts(updatedProductList);
-                productService.notifyStocks(updatedProductList);
+            if (!updatedPrice.equals(stockCache.getStock(company))) {
+                productService.getProductByCompany(Company.valueOf(company))
+                        .onItem().transformToUni(productList -> {
+                            System.out.println("product list :: " + productList);
+                            List<Product> updatedProductList = productList.stream()
+                                    .peek(p -> p.setStockPrice(updatedPrice))
+                                    .collect(Collectors.toList());
+
+                            System.out.println("updated product list :: " + updatedProductList);
+                            // 1️⃣ First update products
+                            return productService.updateProducts(updatedProductList)
+                                    // 2️⃣ Then notify after update
+                                    .call(() -> productService.notifyStocks(updatedProductList));
+                        })
+                        .subscribe().with(
+                                ignored -> System.out.println("Stock update & notify completed."),
+                                failure -> System.err.println("Stock update failed: " + failure.getMessage())
+                        );
             }
         }
     }

@@ -2,6 +2,9 @@ package com.assignment.inventory.service;
 
 import com.assignment.inventory.domain.Company;
 import com.assignment.inventory.domain.Product;
+import io.quarkus.hibernate.reactive.panache.common.WithTransaction;
+import io.smallrye.mutiny.Multi;
+import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 
@@ -10,57 +13,72 @@ import java.util.List;
 @ApplicationScoped
 public class ProductService {
 
-    @Transactional
-    public Product createProduct(Product product) {
-        product.persist();
-        return product;
+    @WithTransaction
+    public Uni<Product> createProduct(Product product) {
+        return product.persist();
+
     }
 
-    public List<Product> getAllProducts() {
+    public Uni<List<Product>> getAllProducts() {
         return Product.listAll();
     }
 
-    public Product getProductById(Long id) {
+    public Uni<Product> getProductById(Long id) {
         return Product.findById(id);
     }
 
-    public List<Product> getProductByCompany(Company company) {
+    public Uni<List<Product>> getProductByCompany(Company company) {
         return Product.find("company", company).list();
     }
 
-    @Transactional
-    public Product updateProduct(Long id, Product updated) {
-        Product existing = Product.findById(id);
-        if (existing == null) {
-            return null; // not found
-        }
-        existing.setName(updated.getName());
-        existing.setDescription(updated.getDescription());
-        existing.setPrice(updated.getPrice());
-        existing.setQuantity(updated.getQuantity());
-        existing.setCompany(updated.getCompany());
-        return existing;
+    @WithTransaction
+    public Uni<Product> updateProduct(Long id, Product updated) {
+        return Product.<Product>findById(id)
+                .onItem().ifNotNull().transformToUni(existing -> {
+                    existing.setName(updated.getName());
+                    existing.setDescription(updated.getDescription());
+                    existing.setPrice(updated.getPrice());
+                    existing.setQuantity(updated.getQuantity());
+                    existing.setCompany(updated.getCompany());
+                    return existing.persistAndFlush()
+                            .replaceWith(existing); // return the updated entity
+                })
+                .onItem().ifNull().continueWith(() -> null);
+    }
 
+    @WithTransaction
+    public Uni<List<Product>> updateProducts(List<Product> products) {
+        return Multi.createFrom().iterable(products)
+                .onItem().transformToUniAndMerge(p -> {
+                    if (p.id != null) {
+                        return Product.<Product>findById(p.id)
+                                .onItem().ifNotNull().transformToUni(existing -> {
+                                    existing.setName(p.getName());
+                                    existing.setDescription(p.getDescription());
+                                    existing.setPrice(p.getPrice());
+                                    existing.setQuantity(p.getQuantity());
+                                    existing.setCompany(p.getCompany());
+                                    return existing.persistAndFlush()
+                                            .replaceWith(existing);
+                                });
+                    } else {
+                        return p.persistAndFlush().replaceWith(p);
+                    }
+                })
+                .collect().asList();
     }
 
     @Transactional
-    public void updateProducts(List<Product> products) {
-        products.forEach(p -> {
-            if (p.id != null) {
-                Product.getEntityManager().merge(p);
-            } else {
-                p.persist();
-            }
-        });
-    }
-
-    @Transactional
-    public boolean deleteProduct(Long id) {
+    public Uni<Boolean> deleteProduct(Long id) {
         return Product.deleteById(id);
     }
 
-    public void notifyStocks(List<Product> updatedProducts){
-        updatedProducts.forEach(s ->
-                System.out.println("Stock Price updated for company "+s.getCompany().name() +" :: "+ s.getStockPrice()));
+    public Uni<Void> notifyStocks(List<Product> updatedProducts){
+        return Uni.createFrom().voidItem()
+                .invoke(() -> {
+                    updatedProducts.forEach(s ->
+                            System.out.println("Stock Price updated for company "
+                                    + s.getCompany().name() + " :: " + s.getStockPrice()));
+                });
     }
 }

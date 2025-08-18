@@ -5,6 +5,8 @@ import com.assignment.inventory.domain.PriceValidationResponse;
 import com.assignment.inventory.domain.Product;
 import com.assignment.inventory.external.PriceValidationClient;
 import com.assignment.inventory.service.ProductService;
+import io.netty.util.internal.StringUtil;
+import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
@@ -29,53 +31,52 @@ public class ProductController {
     // CREATE
     @POST
     @Transactional
-    public Response create(Product product) {
-
-        PriceValidationResponse validation = priceValidationClient.validatePrice(product.getCategory().name(), product.getPrice());
-        if(!validation.isValid()) {
-            return Response.status(Response.Status.BAD_REQUEST).entity(validation).build();
-        }
-
-        // 2️⃣ Persist only if price is valid
-        product.persist();
-        return Response.status(Response.Status.CREATED).entity(product).build();
+    public Uni<Response> create(Product product) {
+        return priceValidationClient.validatePrice(product.getCategory().name(), product.getPrice())
+                .onFailure().recoverWithItem(error -> {
+                    // Fallback if service is down
+                    System.err.println("Price validation failed: " + error.getMessage());
+                    return new PriceValidationResponse(product.getCategory().name(), false, "Validation service unavailable", StringUtil.EMPTY_STRING);
+                })
+                .onItem().transform(validation -> {
+                    if (!validation.isValid()) {
+                        return Response.status(Response.Status.BAD_REQUEST).entity(validation).build();
+                    }
+                    product.persist();
+                    return Response.status(Response.Status.CREATED).entity(product).build();
+                });
     }
 
     // READ ALL
     @GET
-    public List<Product> getAll() {
+    public Uni<List<Product>> getAll() {
         return productService.getAllProducts();
     }
 
     // READ ONE
     @GET
     @Path("/{id}")
-    public Product getById(@PathParam("id") Long id) {
-        Product product = productService.getProductById(id);
-        if (product == null) {
-            throw new NotFoundException("Product not found with id: " + id);
-        }
-        return product;
+    public Uni<Product> getById(@PathParam("id") Long id) {
+        return productService.getProductById(id)
+                .onItem().ifNotNull().transform(updated -> updated)
+                .onItem().ifNull().failWith(() -> new NotFoundException("Product not found with id: " + id));
     }
 
     // UPDATE
     @PUT
     @Path("/{id}")
-    public Product update(@PathParam("id") Long id, Product product) {
-        Product updated = productService.updateProduct(id, product);
-        if (updated == null) {
-            throw new NotFoundException("Product not found with id: " + id);
-        }
-        return updated;
+    public Uni<Product> update(@PathParam("id") Long id, Product product) {
+        return productService.updateProduct(id, product)
+                .onItem().ifNotNull().transform(updated -> updated)
+                .onItem().ifNull().failWith(() -> new NotFoundException("Product not found with id: " + id));
     }
 
     // DELETE
     @DELETE
     @Path("/{id}")
-    public void delete(@PathParam("id") Long id) {
-        if (!productService.deleteProduct(id)) {
-            throw new NotFoundException("Product not found with id: " + id);
-        }
+    public Uni<Response> delete(@PathParam("id") Long id) {
+        return productService.deleteProduct(id)
+                .replaceWith(Response.noContent().build());
     }
 
 
