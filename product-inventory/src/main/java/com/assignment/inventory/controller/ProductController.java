@@ -6,6 +6,7 @@ import com.assignment.inventory.domain.Product;
 import com.assignment.inventory.external.PriceValidationClient;
 import com.assignment.inventory.service.ProductService;
 import io.netty.util.internal.StringUtil;
+import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -49,7 +50,7 @@ public class ProductController {
 
     // READ ALL
     @GET
-    public Uni<List<Product>> getAll() {
+    public Multi<Product> getAll() {
         return productService.getAllProducts();
     }
 

@@ -2,10 +2,12 @@ package com.assignment.inventory.service;
 
 import com.assignment.inventory.domain.Company;
 import com.assignment.inventory.domain.Product;
+import com.assignment.inventory.repo.ProductRepository;
 import io.quarkus.hibernate.reactive.panache.common.WithTransaction;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 
 import java.util.List;
@@ -13,14 +15,27 @@ import java.util.List;
 @ApplicationScoped
 public class ProductService {
 
+    @Inject
+    private ProductRepository productRepository;
+
     @WithTransaction
     public Uni<Product> createProduct(Product product) {
         return product.persist();
 
     }
 
-    public Uni<List<Product>> getAllProducts() {
-        return Product.listAll();
+    public Multi<Product> getAllProducts() {
+        return Multi.createFrom().emitter(em -> {
+            Product.<Product>listAll()
+                    .subscribe().with(
+                            list -> {
+                                for (Product p : list) em.emit(p);
+                                em.complete();
+                            },
+                            em::fail
+                    );
+        });
+
     }
 
     public Uni<Product> getProductById(Long id) {
